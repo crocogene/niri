@@ -27,6 +27,7 @@ impl GradientArea {
             active_gradient: None,
             inactive_gradient: None,
             urgent_gradient: None,
+            focus_lock_color: None,
         });
 
         Self {
@@ -82,6 +83,7 @@ impl TestCase for GradientArea {
         self.border.update_render_elements(
             g_size,
             true,
+            false,
             true,
             false,
             Rectangle::default(),

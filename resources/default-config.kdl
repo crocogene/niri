@@ -176,6 +176,12 @@ layout {
         // where you can see its inactive-color is on other monitors.
         inactive-color "#505050"
 
+        // Color of the ring while the focus lock is engaged
+        // (toggle-focus-lock action, check the wiki for more info).
+        // It overrides active-color and active-gradient, rendering as a solid color.
+        //
+        // focus-lock-color "#ffff7f"
+
         // You can also use gradients. They take precedence over solid colors.
         // Gradients are rendered the same as CSS linear-gradient(angle, from, to).
         // The angle is the same as in linear-gradient, and is optional,
@@ -205,6 +211,12 @@ layout {
 
         // Color of the border around windows that request your attention.
         urgent-color "#9b0000"
+
+        // Color of the border while the focus lock is engaged
+        // (toggle-focus-lock action, check the wiki for more info).
+        // It overrides active-color and active-gradient, rendering as a solid color.
+        //
+        // focus-lock-color "#ffff7f"
 
         // Gradients can use a few different interpolation color spaces.
         // For example, this is a pastel rainbow gradient via in="oklch longer hue".

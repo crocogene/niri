@@ -387,7 +387,7 @@ impl DndGrabHandler for State {
             }
         }
 
-        if activate_output {
+        if activate_output && !self.niri.layout.is_focus_locked() {
             // Find the output from drop coordinates.
             if let Some((output, _)) = self.niri.output_under(location) {
                 let output = output.clone();
@@ -544,6 +544,17 @@ impl ForeignToplevelHandler for State {
 
     fn close(&mut self, wl_surface: WlSurface) {
         if let Some((mapped, _)) = self.niri.layout.find_window_and_output(&wl_surface) {
+            // While the focus lock is engaged, the focused window can't be closed; other windows
+            // can (for example from a taskbar).
+            let is_focused = self
+                .niri
+                .layout
+                .focus()
+                .is_some_and(|focus| focus.window == mapped.window);
+            if self.niri.layout.is_focus_locked() && is_focused {
+                return;
+            }
+
             mapped.toplevel().send_close();
         }
     }
@@ -598,6 +609,12 @@ impl ExtWorkspaceHandler for State {
     }
 
     fn activate_workspace(&mut self, id: WorkspaceId) {
+        // While the focus lock is engaged, workspaces can't be switched (it would move the
+        // keyboard focus away from the locked window).
+        if self.niri.layout.is_focus_locked() {
+            return;
+        }
+
         let reference = niri_config::WorkspaceReference::Id(id.get());
         if let Some((mut output, index)) = self.niri.find_output_and_workspace_index(reference) {
             if let Some(active) = self.niri.layout.active_output() {

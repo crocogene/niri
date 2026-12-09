@@ -370,6 +370,15 @@ pub struct Layout<W: LayoutElement> {
     overview_open: bool,
     /// The overview zoom progress.
     overview_progress: Option<OverviewProgress>,
+    /// Whether the focus lock is engaged.
+    ///
+    /// While engaged, the focused window at lock time keeps the focus and cannot be closed by the
+    /// compositor, and newly opened windows map unfocused.
+    focus_locked: bool,
+    /// Id of the window that was focused when the focus lock was engaged.
+    ///
+    /// If this window is gone, the focus lock disengages.
+    locked_window_id: Option<W::Id>,
     /// Configurable properties of the layout.
     options: Rc<Options>,
 }
@@ -727,6 +736,8 @@ impl<W: LayoutElement> Layout<W> {
             update_render_elements_time: Duration::ZERO,
             overview_open: false,
             overview_progress: None,
+            focus_locked: false,
+            locked_window_id: None,
             options: Rc::new(options),
         }
     }
@@ -752,6 +763,8 @@ impl<W: LayoutElement> Layout<W> {
             update_render_elements_time: Duration::ZERO,
             overview_open: false,
             overview_progress: None,
+            focus_locked: false,
+            locked_window_id: None,
             options: opts,
         }
     }
@@ -978,6 +991,13 @@ impl<W: LayoutElement> Layout<W> {
         is_floating: bool,
         activate: ActivateWindow,
     ) -> Option<&Output> {
+        // While the focus lock is engaged, new windows always map unfocused.
+        let activate = if self.focus_locked {
+            ActivateWindow::No
+        } else {
+            activate
+        };
+
         let scrolling_height = height.map(SizeChange::from);
         let id = window.id().clone();
 
@@ -1564,6 +1584,11 @@ impl<W: LayoutElement> Layout<W> {
     }
 
     pub fn activate_window(&mut self, window: &W::Id) {
+        // While the focus lock is engaged, windows cannot be activated.
+        if self.focus_locked {
+            return;
+        }
+
         if let Some(InteractiveMoveState::Moving(move_)) = &self.interactive_move {
             if move_.tile.window().id() == window {
                 return;
@@ -1600,6 +1625,11 @@ impl<W: LayoutElement> Layout<W> {
     }
 
     pub fn activate_window_without_raising(&mut self, window: &W::Id) {
+        // While the focus lock is engaged, windows cannot be activated.
+        if self.focus_locked {
+            return;
+        }
+
         if let Some(InteractiveMoveState::Moving(move_)) = &self.interactive_move {
             if move_.tile.window().id() == window {
                 return;
@@ -2433,6 +2463,44 @@ impl<W: LayoutElement> Layout<W> {
         workspace.center_visible_columns();
     }
 
+    /// Whether the focus lock is engaged.
+    pub fn is_focus_locked(&self) -> bool {
+        self.focus_locked
+    }
+
+    /// Engages or disengages the focus lock.
+    ///
+    /// When engaging, the currently focused window is remembered: if it goes away, the lock
+    /// disengages automatically (see [`Layout::check_focus_lock_window()`]).
+    pub fn set_focus_locked(&mut self, locked: bool) {
+        self.focus_locked = locked;
+        if locked {
+            self.locked_window_id = self.focus().map(|win| win.id().clone());
+        } else {
+            self.locked_window_id = None;
+        }
+    }
+
+    /// Disengages the focus lock if its window is gone.
+    ///
+    /// Returns `true` if the lock was disengaged by this call.
+    pub fn check_focus_lock_window(&mut self) -> bool {
+        if !self.focus_locked {
+            return false;
+        }
+
+        let Some(id) = self.locked_window_id.as_ref() else {
+            return false;
+        };
+
+        if self.has_window(id) {
+            return false;
+        }
+
+        self.set_focus_locked(false);
+        true
+    }
+
     pub fn focus(&self) -> Option<&W> {
         self.focus_with_output().map(|(win, _out)| win)
     }
@@ -2806,7 +2874,9 @@ impl<W: LayoutElement> Layout<W> {
 
                         // Delay copied from gnome-shell.
                         let delay = Duration::from_millis(750);
-                        if delay <= now.saturating_sub(start_time) {
+                        // While the focus lock is engaged, DnD holds can't activate windows or
+                        // switch workspaces.
+                        if !self.focus_locked && delay <= now.saturating_sub(start_time) {
                             let hold = dnd.hold.take().unwrap();
 
                             // Synchronize workspace switch to overview close to get a monotonic
@@ -2930,7 +3000,11 @@ impl<W: LayoutElement> Layout<W> {
                     Rectangle::new(pos_within_output.upscale(-1.), output_size(&move_.output))
                         .downscale(zoom);
 
-                move_.tile.update_render_elements(true, view_rect);
+                move_.tile.update_render_elements(
+                    true,
+                    Some(move_.tile.window().id()) == self.locked_window_id.as_ref(),
+                    view_rect,
+                );
             }
         }
 
@@ -2954,7 +3028,7 @@ impl<W: LayoutElement> Layout<W> {
                     && idx == *active_monitor_idx
                     && !matches!(self.interactive_move, Some(InteractiveMoveState::Moving(_)));
                 mon.set_overview_progress(self.overview_progress.as_ref());
-                mon.update_render_elements(is_active);
+                mon.update_render_elements(is_active, self.focus_locked);
             }
         }
     }
@@ -3761,6 +3835,12 @@ impl<W: LayoutElement> Layout<W> {
     }
 
     pub fn workspace_switch_gesture_begin(&mut self, output: &Output, is_touchpad: bool) {
+        // While the focus lock is engaged, workspace switches (which would move the keyboard
+        // focus away from the locked window) are blocked.
+        if self.focus_locked {
+            return;
+        }
+
         let monitors = match &mut self.monitor_set {
             MonitorSet::Normal { monitors, .. } => monitors,
             MonitorSet::NoOutputs { .. } => unreachable!(),
@@ -4838,7 +4918,7 @@ impl<W: LayoutElement> Layout<W> {
                 let view_rect =
                     Rectangle::new(pos_within_output.upscale(-1.), output_size(&move_.output))
                         .downscale(zoom);
-                move_.tile.update_render_elements(false, view_rect);
+                move_.tile.update_render_elements(false, false, view_rect);
 
                 move_.tile.store_unmap_snapshot_if_empty(
                     renderer,

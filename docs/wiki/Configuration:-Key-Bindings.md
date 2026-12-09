@@ -599,3 +599,30 @@ binds {
     Mod+Ctrl+C { move-window-to-new-workspace-below "chat" focus=false; }
 }
 ```
+
+#### `toggle-focus-lock`, `lock-focus-lock`, `unlock-focus-lock`
+
+<sup>Since: next release</sup>
+
+Engage the focus lock on the focused window: while it is engaged, the focused window keeps the focus no matter what (mouse, keyboard, IPC, other protocols), and it cannot be closed by the compositor.
+Moving or resizing the focused window keeps working, as long as it stays the focused window, and newly opened windows map unfocused.
+
+```kdl
+binds {
+    Mod+F1 { toggle-focus-lock; }
+}
+```
+
+`toggle-focus-lock` engages the lock on the currently focused window, or disengages it if it is already engaged.
+`lock-focus-lock` and `unlock-focus-lock` engage and disengage the lock unconditionally.
+
+You can check the current state with `niri msg focus-lock`.
+For a visual indication of the lock being engaged, set the `focus-lock-color` option in the `focus-ring` or `border` [layout section](./Configuration:-Layout.md#colors).
+
+A few things to keep in mind:
+
+- If the locked window itself is destroyed (for example, the application exits), the focus lock disengages automatically.
+- The [recent windows switcher](./Configuration:-Recent-Windows.md) takes keyboard focus by design, so it cannot be opened while the focus lock is engaged.
+- The Overview stays usable while locked (zooming, panning, moving windows around), but its focus-moving interactions are suppressed: clicking a window won't activate it or switch to its workspace.
+- `Quit` is intentionally left alone: you can always exit niri.
+

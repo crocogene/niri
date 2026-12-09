@@ -58,6 +58,7 @@ impl FocusRing {
         &mut self,
         win_size: Size<f64, Logical>,
         is_active: bool,
+        is_focus_locked: bool,
         is_border: bool,
         is_urgent: bool,
         view_rect: Rectangle<f64, Logical>,
@@ -69,12 +70,17 @@ impl FocusRing {
         self.full_size = win_size + Size::from((width, width)).upscale(2.);
         self.is_border = is_border;
 
-        let color = if is_urgent {
-            self.config.urgent_color
+        let (color, gradient) = if is_urgent {
+            (self.config.urgent_color, self.config.urgent_gradient)
+        } else if is_active && is_focus_locked {
+            match self.config.focus_lock_color {
+                Some(color) => (color, None),
+                None => (self.config.active_color, self.config.active_gradient),
+            }
         } else if is_active {
-            self.config.active_color
+            (self.config.active_color, self.config.active_gradient)
         } else {
-            self.config.inactive_color
+            (self.config.inactive_color, self.config.inactive_gradient)
         };
 
         for buf in &mut self.buffers {
@@ -82,14 +88,6 @@ impl FocusRing {
         }
 
         let radius = radius.fit_to(self.full_size.w as f32, self.full_size.h as f32);
-
-        let gradient = if is_urgent {
-            self.config.urgent_gradient
-        } else if is_active {
-            self.config.active_gradient
-        } else {
-            self.config.inactive_gradient
-        };
 
         self.use_border_shader = radius != CornerRadius::default() || gradient.is_some();
 
@@ -271,5 +269,90 @@ impl FocusRing {
 
     pub fn config(&self) -> &niri_config::FocusRing {
         &self.config
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use niri_config::{Color, Gradient};
+    use smithay::backend::renderer::Color32F;
+
+    use super::*;
+
+    fn update(ring: &mut FocusRing, is_active: bool, is_focus_locked: bool, is_urgent: bool) {
+        ring.update_render_elements(
+            Size::from((100., 100.)),
+            is_active,
+            is_focus_locked,
+            false,
+            is_urgent,
+            Rectangle::new(Point::from((0., 0.)), Size::from((100., 100.))),
+            CornerRadius::default(),
+            1.,
+            1.,
+        );
+    }
+
+    #[test]
+    fn focus_lock_color_selection() {
+        let active_color = Color::from_rgba8_unpremul(0, 100, 200, 255);
+        let inactive_color = Color::from_rgba8_unpremul(80, 80, 80, 255);
+        let urgent_color = Color::from_rgba8_unpremul(155, 0, 0, 255);
+        let lock_color = Color::from_rgba8_unpremul(255, 255, 127, 255);
+
+        let mut ring = FocusRing::new(niri_config::FocusRing {
+            active_color,
+            inactive_color,
+            urgent_color,
+            focus_lock_color: Some(lock_color),
+            ..Default::default()
+        });
+
+        // Not locked: active color.
+        update(&mut ring, true, false, false);
+        assert_eq!(ring.buffers[0].color(), Color32F::from(active_color));
+
+        // Locked: focus lock color, rendered solid.
+        update(&mut ring, true, true, false);
+        assert_eq!(ring.buffers[0].color(), Color32F::from(lock_color));
+        assert!(!ring.use_border_shader);
+
+        // Locked but urgent: urgent color wins.
+        update(&mut ring, true, true, true);
+        assert_eq!(ring.buffers[0].color(), Color32F::from(urgent_color));
+
+        // Locked but not active: inactive color.
+        update(&mut ring, false, true, false);
+        assert_eq!(ring.buffers[0].color(), Color32F::from(inactive_color));
+    }
+
+    #[test]
+    fn focus_lock_color_fallback_and_gradient_override() {
+        let active_color = Color::from_rgba8_unpremul(0, 100, 200, 255);
+        let active_gradient = Some(Gradient::from(active_color));
+        let lock_color = Color::from_rgba8_unpremul(255, 255, 127, 255);
+
+        // Unset focus lock color: falls back to the active color and gradient.
+        let mut ring = FocusRing::new(niri_config::FocusRing {
+            active_color,
+            active_gradient,
+            ..Default::default()
+        });
+
+        update(&mut ring, true, true, false);
+        assert_eq!(ring.buffers[0].color(), Color32F::from(active_color));
+        assert!(ring.use_border_shader);
+
+        // Set focus lock color: overrides the active gradient.
+        let mut ring = FocusRing::new(niri_config::FocusRing {
+            active_color,
+            active_gradient,
+            focus_lock_color: Some(lock_color),
+            ..Default::default()
+        });
+
+        update(&mut ring, true, true, false);
+        assert_eq!(ring.buffers[0].color(), Color32F::from(lock_color));
+        assert!(!ring.use_border_shader);
     }
 }

@@ -1369,6 +1369,13 @@ impl State {
         }
 
         // Compute the current focus.
+        //
+        // If the focus-locked window is gone, disengage the focus lock and let the focus move
+        // naturally to the next window.
+        if self.niri.layout.check_focus_lock_window() {
+            info!("focus lock disengaged: the locked window is gone");
+        }
+
         let focus = if self.niri.exit_confirm_dialog.is_open() {
             KeyboardFocus::ExitConfirmDialog
         } else if self.niri.is_locked() {
@@ -1379,6 +1386,17 @@ impl State {
             KeyboardFocus::ScreenshotUi
         } else if self.niri.window_mru_ui.is_open() {
             KeyboardFocus::Mru
+        } else if self.niri.layout.is_focus_locked() && self.niri.layout.focus().is_some() {
+            // While the focus lock is engaged, keyboard focus is pinned to the locked window:
+            // exclusive and on-demand layer surfaces, as well as popup grabs, can't steal it.
+            self.niri
+                .layout
+                .focus()
+                .map(|win| win.toplevel().wl_surface().clone())
+                .map(|surface| KeyboardFocus::Layout {
+                    surface: Some(surface),
+                })
+                .unwrap_or(KeyboardFocus::Layout { surface: None })
         } else if let Some(output) = self.niri.layout.active_output() {
             let mon = self.niri.layout.monitor_for_output(output).unwrap();
             let layers = layer_map_for_output(output);
@@ -7524,6 +7542,11 @@ impl Niri {
     }
 
     pub fn focus_layer_surface_if_on_demand(&mut self, surface: Option<LayerSurface>) {
+        // While the focus lock is engaged, on-demand layer surfaces can't take keyboard focus.
+        if self.layout.is_focus_locked() {
+            return;
+        }
+
         if let Some(surface) = surface {
             if surface.cached_state().keyboard_interactivity
                 == wlr_layer::KeyboardInteractivity::OnDemand

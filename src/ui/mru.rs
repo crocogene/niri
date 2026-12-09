@@ -536,6 +536,7 @@ impl Thumbnail {
                 true,
                 false,
                 false,
+                false,
                 Rectangle::default(),
                 radius,
                 scale,
@@ -555,6 +556,7 @@ impl Thumbnail {
             border.update_render_elements(
                 size,
                 true,
+                false,
                 true,
                 false,
                 Rectangle::default(),

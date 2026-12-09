@@ -8,6 +8,7 @@ mod test_input_backend;
 mod animations;
 mod binds;
 mod floating;
+mod focus_lock;
 mod fullscreen;
 mod layer_shell;
 mod pointer_warping;

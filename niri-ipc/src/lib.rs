@@ -119,6 +119,8 @@ pub enum Request {
     OverviewState,
     /// Request information about screencasts.
     Casts,
+    /// Request information about the focus lock.
+    FocusLock {},
 }
 
 /// Reply from niri to client.
@@ -165,6 +167,8 @@ pub enum Response {
     OverviewState(Overview),
     /// Information about screencasts.
     Casts(Vec<Cast>),
+    /// Information about the focus lock.
+    FocusLock(FocusLock),
 }
 
 /// Overview information.
@@ -173,6 +177,14 @@ pub enum Response {
 pub struct Overview {
     /// Whether the overview is currently open.
     pub is_open: bool,
+}
+
+/// Focus lock information.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct FocusLock {
+    /// Whether the focus lock is currently engaged.
+    pub is_locked: bool,
 }
 
 /// Color picked from the screen.
@@ -1200,6 +1212,15 @@ pub enum Action {
     /// Can be useful to get currently-invisible windows to redraw,
     /// e.g. after changing between light and dark style.
     ForceSendFrameCallbacks {},
+    /// Toggle the focus lock on the focused window.
+    ///
+    /// While the focus lock is engaged, the focused window keeps the focus and cannot be closed
+    /// by the compositor, and newly opened windows map unfocused.
+    ToggleFocusLock {},
+    /// Engage the focus lock on the focused window.
+    LockFocusLock {},
+    /// Disengage the focus lock.
+    UnlockFocusLock {},
 }
 
 /// Change in window or column size.

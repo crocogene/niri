@@ -958,6 +958,11 @@ impl State {
             return;
         }
 
+        if self.niri.layout.is_focus_locked() && blocked_when_focus_locked(&action) {
+            trace!("action blocked by the focus lock: {action:?}");
+            return;
+        }
+
         if let Some(touch) = self.niri.seat.get_touch() {
             touch.cancel(self);
         }
@@ -1135,6 +1140,16 @@ impl State {
             Action::CloseWindowById(id) => {
                 let id = MappedId::specific(id);
                 if let Some((mapped, _)) = self.niri.find_mapped_output_by_id(id) {
+                    // While the focus lock is engaged, the focused window can't be closed.
+                    let is_focused = self
+                        .niri
+                        .layout
+                        .focus()
+                        .is_some_and(|focus| focus.window == mapped.window);
+                    if self.niri.layout.is_focus_locked() && is_focused {
+                        return;
+                    }
+
                     mapped.toplevel().send_close();
                 }
             }
@@ -1332,6 +1347,10 @@ impl State {
                 if self.niri.screenshot_ui.is_open() {
                     self.niri.screenshot_ui.move_left();
                 } else {
+                    if self.focus_lock_blocks_move(focus) {
+                        return;
+                    }
+
                     self.niri.layout.move_left(focus);
                     self.maybe_warp_cursor_to_focus();
                 }
@@ -1343,6 +1362,10 @@ impl State {
                 if self.niri.screenshot_ui.is_open() {
                     self.niri.screenshot_ui.move_right();
                 } else {
+                    if self.focus_lock_blocks_move(focus) {
+                        return;
+                    }
+
                     self.niri.layout.move_right(focus);
                     self.maybe_warp_cursor_to_focus();
                 }
@@ -1351,12 +1374,20 @@ impl State {
                 self.niri.queue_redraw_all();
             }
             Action::MoveColumnToFirst(focus) => {
+                if self.focus_lock_blocks_move(focus) {
+                    return;
+                }
+
                 self.niri.layout.move_column_to_first(focus);
                 self.maybe_warp_cursor_to_focus();
                 // FIXME: granular
                 self.niri.queue_redraw_all();
             }
             Action::MoveColumnToLast(focus) => {
+                if self.focus_lock_blocks_move(focus) {
+                    return;
+                }
+
                 self.niri.layout.move_column_to_last(focus);
                 self.maybe_warp_cursor_to_focus();
                 // FIXME: granular
@@ -1404,6 +1435,10 @@ impl State {
                 if self.niri.screenshot_ui.is_open() {
                     self.niri.screenshot_ui.move_down();
                 } else {
+                    if self.focus_lock_blocks_move(focus) {
+                        return;
+                    }
+
                     self.niri.layout.move_down(focus);
                     self.maybe_warp_cursor_to_focus();
                 }
@@ -1415,6 +1450,10 @@ impl State {
                 if self.niri.screenshot_ui.is_open() {
                     self.niri.screenshot_ui.move_up();
                 } else {
+                    if self.focus_lock_blocks_move(focus) {
+                        return;
+                    }
+
                     self.niri.layout.move_up(focus);
                     self.maybe_warp_cursor_to_focus();
                 }
@@ -1706,18 +1745,30 @@ impl State {
                 self.niri.queue_redraw_all();
             }
             Action::MoveWindowToWorkspaceDown(focus) => {
+                if self.focus_lock_blocks_move(focus) {
+                    return;
+                }
+
                 self.niri.layout.move_to_workspace_down(focus);
                 self.maybe_warp_cursor_to_focus();
                 // FIXME: granular
                 self.niri.queue_redraw_all();
             }
             Action::MoveWindowToWorkspaceUp(focus) => {
+                if self.focus_lock_blocks_move(focus) {
+                    return;
+                }
+
                 self.niri.layout.move_to_workspace_up(focus);
                 self.maybe_warp_cursor_to_focus();
                 // FIXME: granular
                 self.niri.queue_redraw_all();
             }
             Action::MoveWindowToWorkspace(reference, focus) => {
+                if self.focus_lock_blocks_move(focus) {
+                    return;
+                }
+
                 let Some((output, index)) = self.niri.resolve_workspace_reference(reference) else {
                     return;
                 };
@@ -1755,6 +1806,17 @@ impl State {
             } => {
                 let id = MappedId::specific(id);
                 if let Some(window) = self.niri.find_window_by_id(id) {
+                    // While the focus lock is engaged, moving the focused window away with
+                    // `focus = false` would drop the focus onto a different window.
+                    let is_focused = self
+                        .niri
+                        .layout
+                        .focus()
+                        .is_some_and(|focus| focus.window == window);
+                    if self.focus_lock_blocks_move(focus) && is_focused {
+                        return;
+                    }
+
                     if let Some((output, index)) =
                         self.niri.find_output_and_workspace_index(reference)
                     {
@@ -1817,18 +1879,30 @@ impl State {
                 self.move_column_to_new_workspace(reference, false, focus);
             }
             Action::MoveColumnToWorkspaceDown(focus) => {
+                if self.focus_lock_blocks_move(focus) {
+                    return;
+                }
+
                 self.niri.layout.move_column_to_workspace_down(focus);
                 self.maybe_warp_cursor_to_focus();
                 // FIXME: granular
                 self.niri.queue_redraw_all();
             }
             Action::MoveColumnToWorkspaceUp(focus) => {
+                if self.focus_lock_blocks_move(focus) {
+                    return;
+                }
+
                 self.niri.layout.move_column_to_workspace_up(focus);
                 self.maybe_warp_cursor_to_focus();
                 // FIXME: granular
                 self.niri.queue_redraw_all();
             }
             Action::MoveColumnToWorkspace(reference, focus) => {
+                if self.focus_lock_blocks_move(focus) {
+                    return;
+                }
+
                 let Some((output, index)) = self.niri.resolve_workspace_reference(reference) else {
                     return;
                 };
@@ -1851,6 +1925,10 @@ impl State {
                 self.niri.queue_redraw_all();
             }
             Action::MoveColumnToIndex(idx, focus) => {
+                if self.focus_lock_blocks_move(focus) {
+                    return;
+                }
+
                 self.niri.layout.move_column_to_index(idx, focus);
                 self.maybe_warp_cursor_to_focus();
                 // FIXME: granular
@@ -1972,6 +2050,10 @@ impl State {
                 self.niri.queue_redraw_all();
             }
             Action::SwapWindowRight(focus) => {
+                if self.focus_lock_blocks_move(focus) {
+                    return;
+                }
+
                 self.niri
                     .layout
                     .swap_window_in_direction(ScrollDirection::Right, focus);
@@ -1980,6 +2062,10 @@ impl State {
                 self.niri.queue_redraw_all();
             }
             Action::SwapWindowLeft(focus) => {
+                if self.focus_lock_blocks_move(focus) {
+                    return;
+                }
+
                 self.niri
                     .layout
                     .swap_window_in_direction(ScrollDirection::Left, focus);
@@ -2764,6 +2850,16 @@ impl State {
                     self.niri.queue_redraw_all();
                 }
             }
+            Action::ToggleFocusLock => {
+                let locked = !self.niri.layout.is_focus_locked();
+                self.set_focus_locked(locked);
+            }
+            Action::LockFocusLock => {
+                self.set_focus_locked(true);
+            }
+            Action::UnlockFocusLock => {
+                self.set_focus_locked(false);
+            }
             Action::ToggleWindowUrgent(id) => {
                 let window = self
                     .niri
@@ -2929,12 +3025,42 @@ impl State {
         }
     }
 
+    /// Engages or disengages the focus lock.
+    fn set_focus_locked(&mut self, locked: bool) {
+        if self.niri.layout.is_focus_locked() == locked {
+            return;
+        }
+
+        self.niri.layout.set_focus_locked(locked);
+
+        if locked {
+            // The MRU switcher takes keyboard focus by design, so it cannot coexist with the
+            // focus lock.
+            self.niri.cancel_mru();
+        }
+
+        // FIXME: granular
+        self.niri.queue_redraw_all();
+    }
+
+    /// Whether the focus lock blocks a `focus = false` move of the focused window/column.
+    ///
+    /// Such a move leaves the moved window/column behind, dropping the focus onto a different
+    /// window.
+    fn focus_lock_blocks_move(&self, focus: bool) -> bool {
+        !focus && self.niri.layout.is_focus_locked()
+    }
+
     fn move_window_to_new_workspace(
         &mut self,
         reference: Option<WorkspaceReference>,
         below: bool,
         focus: bool,
     ) {
+        if self.focus_lock_blocks_move(focus) {
+            return;
+        }
+
         let reference = match reference.map(|r| self.niri.resolve_workspace_reference(r)) {
             None => None,         // Use focused workspace.
             Some(None) => return, // Workspace wasn't found.
@@ -2967,6 +3093,10 @@ impl State {
         below: bool,
         focus: bool,
     ) {
+        if self.focus_lock_blocks_move(focus) {
+            return;
+        }
+
         let reference = match reference.map(|r| self.niri.resolve_workspace_reference(r)) {
             None => None,         // Use focused workspace.
             Some(None) => return, // Workspace wasn't found.
@@ -3697,6 +3827,7 @@ impl State {
             } else if let Some((output, ws)) = is_overview_open
                 .then(|| self.niri.workspace_under_cursor(false))
                 .flatten()
+                .filter(|_| !self.niri.layout.is_focus_locked())
             {
                 let ws_idx = self.niri.layout.find_workspace_by_id(ws.id()).unwrap().0;
 
@@ -3705,7 +3836,11 @@ impl State {
 
                 // FIXME: granular.
                 self.niri.queue_redraw_all();
-            } else if let Some(output) = self.niri.output_under_cursor() {
+            } else if let Some(output) = self
+                .niri
+                .output_under_cursor()
+                .filter(|_| !self.niri.layout.is_focus_locked())
+            {
                 self.niri.layout.focus_output(&output);
 
                 // FIXME: granular.
@@ -3715,7 +3850,7 @@ impl State {
 
         self.update_pointer_contents();
 
-        if ButtonState::Pressed == button_state {
+        if ButtonState::Pressed == button_state && !self.niri.layout.is_focus_locked() {
             let layer_under = self.niri.pointer_contents.layer.clone();
             self.niri.focus_layer_surface_if_on_demand(layer_under);
         }
@@ -4403,7 +4538,9 @@ impl State {
 
                             // FIXME: granular.
                             self.niri.queue_redraw_all();
-                        } else if let Some(output) = under.output {
+                        } else if let Some(output) =
+                            under.output.filter(|_| !self.niri.layout.is_focus_locked())
+                        {
                             self.niri.layout.focus_output(&output);
 
                             // FIXME: granular.
@@ -5048,7 +5185,8 @@ impl State {
 
                 // FIXME: granular.
                 self.niri.queue_redraw_all();
-            } else if let Some(output) = under.output {
+            } else if let Some(output) = under.output.filter(|_| !self.niri.layout.is_focus_locked())
+            {
                 self.niri.layout.focus_output(&output);
 
                 // FIXME: granular.
@@ -5683,6 +5821,71 @@ fn allowed_when_locked(action: &Action) -> bool {
             | Action::SwitchLayout(_)
             | Action::ToggleKeyboardShortcutsInhibit
             | Action::ToggleTouchpad
+    )
+}
+
+/// Whether the action is blocked while the focus lock is engaged.
+///
+/// This covers the statically blocked actions; some other actions are blocked at runtime, check
+/// `do_action()` for those.
+fn blocked_when_focus_locked(action: &Action) -> bool {
+    matches!(
+        action,
+        // Focus-changing actions.
+        Action::FocusWindow(_)
+            | Action::FocusWindowInColumn(_)
+            | Action::FocusWindowPrevious(_, _)
+            | Action::FocusColumnLeft
+            | Action::FocusColumnLeftUnderMouse
+            | Action::FocusColumnRight
+            | Action::FocusColumnRightUnderMouse
+            | Action::FocusColumnFirst
+            | Action::FocusColumnLast
+            | Action::FocusColumnRightOrFirst
+            | Action::FocusColumnLeftOrLast
+            | Action::FocusColumn(_)
+            | Action::FocusWindowOrMonitorUp
+            | Action::FocusWindowOrMonitorDown
+            | Action::FocusColumnOrMonitorLeft
+            | Action::FocusColumnOrMonitorRight
+            | Action::FocusWindowDown
+            | Action::FocusWindowUp
+            | Action::FocusWindowDownOrColumnLeft
+            | Action::FocusWindowDownOrColumnRight
+            | Action::FocusWindowUpOrColumnLeft
+            | Action::FocusWindowUpOrColumnRight
+            | Action::FocusWindowOrWorkspaceDown
+            | Action::FocusWindowOrWorkspaceUp
+            | Action::FocusWindowTop
+            | Action::FocusWindowBottom
+            | Action::FocusWindowDownOrTop
+            | Action::FocusWindowUpOrBottom
+            | Action::FocusWorkspaceDown
+            | Action::FocusWorkspaceDownUnderMouse
+            | Action::FocusWorkspaceUp
+            | Action::FocusWorkspaceUpUnderMouse
+            | Action::FocusWorkspace(_)
+            | Action::FocusWorkspacePrevious
+            | Action::FocusMonitorLeft
+            | Action::FocusMonitorRight
+            | Action::FocusMonitorDown
+            | Action::FocusMonitorUp
+            | Action::FocusMonitorPrevious
+            | Action::FocusMonitorNext
+            | Action::FocusMonitor(_)
+            | Action::FocusFloating
+            | Action::FocusTiling
+            | Action::SwitchFocusBetweenFloatingAndTiling
+            // The focused window can't be closed by the compositor.
+            | Action::CloseWindow
+            // The MRU switcher takes keyboard focus, so it can't be opened or interacted with.
+            | Action::MruAdvance { .. }
+            | Action::MruConfirm
+            | Action::MruFirst
+            | Action::MruLast
+            | Action::MruSetScope(_)
+            | Action::MruCycleScope
+            | Action::MruCloseCurrentWindow
     )
 }
 

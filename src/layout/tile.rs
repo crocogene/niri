@@ -474,7 +474,12 @@ impl<W: LayoutElement> Tile<W> {
                 .is_some_and(|anim| anim.is_between_workspaces)
     }
 
-    pub fn update_render_elements(&mut self, is_active: bool, view_rect: Rectangle<f64, Logical>) {
+    pub fn update_render_elements(
+        &mut self,
+        is_active: bool,
+        is_focus_locked: bool,
+        view_rect: Rectangle<f64, Logical>,
+    ) {
         let rules = self.window.rules();
         let animated_tile_size = self.animated_tile_size();
         let expanded_progress = self.expanded_progress();
@@ -511,6 +516,7 @@ impl<W: LayoutElement> Tile<W> {
         self.border.update_render_elements(
             border_window_size,
             is_active,
+            is_focus_locked,
             !draw_border_with_background,
             self.window.is_urgent(),
             Rectangle::new(
@@ -546,6 +552,7 @@ impl<W: LayoutElement> Tile<W> {
         self.focus_ring.update_render_elements(
             animated_tile_size,
             is_active,
+            is_focus_locked,
             !draw_focus_ring_with_background,
             self.window.is_urgent(),
             view_rect,

@@ -35,6 +35,7 @@ layout {
         active-color "#7fc8ff"
         inactive-color "#505050"
         urgent-color "#9b0000"
+        // focus-lock-color "#ffff7f"
         // active-gradient from="#80c8ff" to="#bbddff" angle=45
         // inactive-gradient from="#505050" to="#808080" angle=45 relative-to="workspace-view"
         // urgent-gradient from="#800" to="#a33" angle=45
@@ -47,6 +48,7 @@ layout {
         active-color "#ffc87f"
         inactive-color "#505050"
         urgent-color "#9b0000"
+        // focus-lock-color "#ffff7f"
         // active-gradient from="#ffbb66" to="#ffc880" angle=45 relative-to="workspace-view"
         // inactive-gradient from="#505050" to="#808080" angle=45 relative-to="workspace-view" in="srgb-linear"
         // urgent-gradient from="#800" to="#a33" angle=45
@@ -323,6 +325,12 @@ Colors can be set in a variety of ways:
 
 The *focus ring* is only drawn around the active window on each monitor, so with a single monitor you will never see its `inactive-color`.
 You will see it if you have multiple monitors, though.
+
+<sup>Since: next release</sup> `focus-lock-color` is the color of the focus ring / border shown instead of `active-color` while the [focus lock](./Configuration:-Key-Bindings.md#toggle-focus-lock-lock-focus-lock-unlock-focus-lock) is engaged, giving a clear visual indication that the focus is locked.
+The `urgent-color` still takes precedence, and while the focus lock is engaged, `focus-lock-color` also overrides `active-gradient`, rendering as a solid color.
+This option also works in [window rules](./Configuration:-Window-Rules.md) (`focus-ring` and `border` sections) and in the [output](./Configuration:-Outputs.md#layout-config-overrides) and [named workspace](./Configuration:-Named-Workspaces.md) layout overrides.
+When unset, the focus ring / border keeps its usual `active-color` (or `active-gradient`) while the lock is engaged.
+The [tab indicator](#tab-indicator) matches this color too, unless it has its own colors or gradients set.
 
 There's also a *deprecated* syntax for setting colors with four numbers representing R, G, B and A: `active-color 127 200 255 255`.
 

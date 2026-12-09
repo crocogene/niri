@@ -350,6 +350,7 @@ impl TabInfo {
         position: Point<f64, Logical>,
         is_active: bool,
         is_urgent: bool,
+        is_focus_locked: bool,
         config: &niri_config::TabIndicator,
     ) -> Self {
         let rules = tile.window().rules();
@@ -400,7 +401,26 @@ impl TabInfo {
             gradient.unwrap_or_else(|| Gradient::from(color))
         };
 
-        let gradient = gradient_from_rule()
+        let gradient_from_lock = || {
+            if !is_focus_locked || !is_active || is_urgent {
+                return None;
+            }
+
+            // While the focus lock is engaged, match the tab indicator color to the focus ring
+            // or border focus lock color, whichever one is enabled.
+            let focus_ring_config = tile.focus_ring().config();
+            let border_config = tile.border().config();
+            let config = if focus_ring_config.off {
+                border_config
+            } else {
+                focus_ring_config
+            };
+
+            config.focus_lock_color.map(Gradient::from)
+        };
+
+        let gradient = gradient_from_lock()
+            .or_else(gradient_from_rule)
             .or_else(gradient_from_config)
             .unwrap_or_else(gradient_from_border);
 

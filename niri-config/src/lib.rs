@@ -1261,12 +1261,14 @@ mod tests {
                     width 5
                     active-color 0 100 200 255
                     inactive-color 255 200 100 0
+                    focus-lock-color "#ffff7f"
                     active-gradient from="rgba(10, 20, 30, 1.0)" to="#0080ffff" relative-to="workspace-view"
                 }
 
                 border {
                     width 3
                     inactive-color "rgba(255, 200, 100, 0.0)"
+                    focus-lock-color "#ffff7f"
                 }
 
                 shadow {
@@ -1835,6 +1837,14 @@ mod tests {
                     ),
                     inactive_gradient: None,
                     urgent_gradient: None,
+                    focus_lock_color: Some(
+                        Color {
+                            r: 1.0,
+                            g: 1.0,
+                            b: 0.49803922,
+                            a: 1.0,
+                        },
+                    ),
                 },
                 border: Border {
                     off: false,
@@ -1860,6 +1870,14 @@ mod tests {
                     active_gradient: None,
                     inactive_gradient: None,
                     urgent_gradient: None,
+                    focus_lock_color: Some(
+                        Color {
+                            r: 1.0,
+                            g: 1.0,
+                            b: 0.49803922,
+                            a: 1.0,
+                        },
+                    ),
                 },
                 shadow: Shadow {
                     on: false,
@@ -2339,6 +2357,7 @@ mod tests {
                         active_gradient: None,
                         inactive_gradient: None,
                         urgent_gradient: None,
+                        focus_lock_color: None,
                     },
                     border: BorderRule {
                         off: false,
@@ -2354,6 +2373,7 @@ mod tests {
                         active_gradient: None,
                         inactive_gradient: None,
                         urgent_gradient: None,
+                        focus_lock_color: None,
                     },
                     shadow: ShadowRule {
                         off: false,

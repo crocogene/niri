@@ -238,6 +238,7 @@ pub struct FocusRing {
     pub active_gradient: Option<Gradient>,
     pub inactive_gradient: Option<Gradient>,
     pub urgent_gradient: Option<Gradient>,
+    pub focus_lock_color: Option<Color>,
 }
 
 impl Default for FocusRing {
@@ -251,6 +252,7 @@ impl Default for FocusRing {
             active_gradient: None,
             inactive_gradient: None,
             urgent_gradient: None,
+            focus_lock_color: None,
         }
     }
 }
@@ -265,6 +267,7 @@ pub struct Border {
     pub active_gradient: Option<Gradient>,
     pub inactive_gradient: Option<Gradient>,
     pub urgent_gradient: Option<Gradient>,
+    pub focus_lock_color: Option<Color>,
 }
 
 impl Default for Border {
@@ -278,6 +281,7 @@ impl Default for Border {
             active_gradient: None,
             inactive_gradient: None,
             urgent_gradient: None,
+            focus_lock_color: None,
         }
     }
 }
@@ -293,6 +297,7 @@ impl From<Border> for FocusRing {
             active_gradient: value.active_gradient,
             inactive_gradient: value.inactive_gradient,
             urgent_gradient: value.urgent_gradient,
+            focus_lock_color: value.focus_lock_color,
         }
     }
 }
@@ -308,6 +313,7 @@ impl From<FocusRing> for Border {
             active_gradient: value.active_gradient,
             inactive_gradient: value.inactive_gradient,
             urgent_gradient: value.urgent_gradient,
+            focus_lock_color: value.focus_lock_color,
         }
     }
 }
@@ -327,6 +333,8 @@ impl MergeWith<BorderRule> for Border {
             (inactive_color, inactive_gradient),
             (urgent_color, urgent_gradient),
         );
+
+        merge_clone_opt!((self, part), focus_lock_color);
     }
 }
 
@@ -657,6 +665,8 @@ pub struct BorderRule {
     pub inactive_gradient: Option<Gradient>,
     #[knuffel(child)]
     pub urgent_gradient: Option<Gradient>,
+    #[knuffel(child)]
+    pub focus_lock_color: Option<Color>,
 }
 
 #[derive(knuffel::Decode, Debug, Default, Clone, Copy, PartialEq)]
@@ -699,7 +709,7 @@ impl MergeWith<Self> for BorderRule {
     fn merge_with(&mut self, part: &Self) {
         merge_on_off!((self, part));
 
-        merge_clone_opt!((self, part), width);
+        merge_clone_opt!((self, part), width, focus_lock_color);
 
         merge_color_gradient_opt!(
             (self, part),

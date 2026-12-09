@@ -65,6 +65,27 @@ $ echo '{"Action":{"FocusWorkspace":{"reference":{"Id":8}}}}' | niri msg raw-req
 
 You can find all available requests and response types in the [niri-ipc sub-crate documentation](https://niri-wm.github.io/niri/niri_ipc/).
 
+### Focus Lock
+
+<sup>Since: next release</sup>
+
+The focus lock keeps the focus pinned to the currently focused window: while it is engaged, the focused window keeps the focus no matter what (mouse, keyboard, IPC, other protocols), and it cannot be closed by the compositor.
+
+You can check the current state with `niri msg focus-lock`:
+
+```sh
+$ niri msg focus-lock
+Focus lock: unlocked
+```
+
+The lock itself is controlled with three actions: `toggle-focus-lock`, `lock-focus-lock` and `unlock-focus-lock`:
+
+```sh
+$ niri msg action toggle-focus-lock
+```
+
+They are also [available as key binds](./Configuration:-Key-Bindings.md#toggle-focus-lock-lock-focus-lock-unlock-focus-lock).
+
 ### Backwards Compatibility
 
 The JSON output *should* remain stable, as in:
