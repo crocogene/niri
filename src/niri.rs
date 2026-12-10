@@ -1340,6 +1340,15 @@ impl State {
     pub fn refresh_popup_grab(&mut self) {
         if let Some(grab) = &mut self.niri.popup_grab {
             if grab.grab.has_ended() {
+                if grab.has_keyboard_grab {
+                    let keyboard = self.niri.seat.get_keyboard().unwrap();
+                    // Only unset the grab if it is still ours: an IME grab installed after the
+                    // popup grab must be left alone (same serial check as PopupHandler::grab()'s
+                    // mismatch check).
+                    if keyboard.has_grab(grab.grab.serial()) {
+                        keyboard.unset_grab(self);
+                    }
+                }
                 self.niri.popup_grab = None;
             }
         }
@@ -1495,7 +1504,17 @@ impl State {
         };
 
         let keyboard = self.niri.seat.get_keyboard().unwrap();
-        if self.niri.keyboard_focus != focus {
+        let focus_changed = self.niri.keyboard_focus != focus;
+
+        // A popup keyboard grab can leave the seat's actual focus on a popup or layer surface
+        // while our cached focus stays put; this can't be detected through the cached state, and
+        // happens in particular while the focus lock is engaged (where the cached focus never
+        // changes). Repair the actual focus here, as long as no keyboard grab is active.
+        let focus_desynced = !focus_changed
+            && !keyboard.is_grabbed()
+            && keyboard.current_focus().as_ref() != focus.surface();
+
+        if focus_changed {
             trace!(
                 "keyboard focus changed from {:?} to {:?}",
                 self.niri.keyboard_focus,
@@ -1609,7 +1628,17 @@ impl State {
             }
 
             self.niri.keyboard_focus.clone_from(&focus);
-            keyboard.set_focus(self, focus.into_surface(), SERIAL_COUNTER.next_serial());
+        }
+
+        if focus_changed || focus_desynced {
+            if focus_desynced {
+                trace!(
+                    "keyboard focus desynced: seat focus is {:?}, expected {:?}; repairing",
+                    keyboard.current_focus(),
+                    focus.surface(),
+                );
+            }
+            keyboard.set_focus(self, focus.clone().into_surface(), SERIAL_COUNTER.next_serial());
 
             // FIXME: can be more granular.
             self.niri.queue_redraw_all();
@@ -7682,7 +7711,7 @@ impl Niri {
         }
 
         if let Some(layer) = &new_focus.layer {
-            if current_focus.layer.as_ref() != Some(layer) {
+            if current_focus.layer.as_ref() != Some(layer) && !self.layout.is_focus_locked() {
                 self.layer_shell_on_demand_focus = Some(layer.clone());
             }
         }

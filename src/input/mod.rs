@@ -3037,6 +3037,9 @@ impl State {
             // The MRU switcher takes keyboard focus by design, so it cannot coexist with the
             // focus lock.
             self.niri.cancel_mru();
+
+            // Same for pending on-demand layer surface focus.
+            self.niri.layer_shell_on_demand_focus = None;
         }
 
         // FIXME: granular

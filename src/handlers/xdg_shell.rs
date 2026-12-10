@@ -428,13 +428,23 @@ impl XdgShellHandler for State {
         let keyboard = seat.get_keyboard().unwrap();
         let pointer = seat.get_pointer().unwrap();
 
+        // While the focus lock is engaged (with a focused window), popup grabs (e.g. tray
+        // context menus) can't steal the keyboard from the locked window; this keeps the grab
+        // consistent with update_keyboard_focus(), which pins the focus to the locked window.
+        // The pointer grab is still handed out below, so the menu stays mouse-operable.
+        let layout_focus = self.niri.layout.focus().map(|win| win.toplevel().wl_surface());
+        let focus_lock_pins_elsewhere = self.niri.layout.is_focus_locked()
+            && layout_focus.is_some()
+            && layout_focus != Some(&root);
+
         // Smithay cannot do overlapping grabs, so if we have an IME keyboard grab, don't overwrite
         // it with a popup keyboard grab. This makes the popup menu work in Telegram while an IME
         // is active (otherwise it hits the grab mismatch check below).
         //
         // The second check is for layer surfaces that can't receive keyboard focus, without it
         // popups don't work properly in Waybar (GTK 3).
-        let can_receive_keyboard_focus = !self.niri.seat.input_method().keyboard_grabbed()
+        let can_receive_keyboard_focus = !focus_lock_pins_elsewhere
+            && !self.niri.seat.input_method().keyboard_grabbed()
             && self
                 .niri
                 .layout

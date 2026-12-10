@@ -15,6 +15,10 @@ use smithay::reexports::wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::
 use smithay::reexports::wayland_protocols::wp::single_pixel_buffer;
 use smithay::reexports::wayland_protocols::wp::viewporter::client::wp_viewport::WpViewport;
 use smithay::reexports::wayland_protocols::wp::viewporter::client::wp_viewporter::WpViewporter;
+use smithay::reexports::wayland_protocols::xdg::shell::client::xdg_popup::{self, XdgPopup};
+use smithay::reexports::wayland_protocols::xdg::shell::client::xdg_positioner::{
+    self, XdgPositioner,
+};
 use smithay::reexports::wayland_protocols::xdg::shell::client::xdg_surface::{self, XdgSurface};
 use smithay::reexports::wayland_protocols::xdg::shell::client::xdg_toplevel::{self, XdgToplevel};
 use smithay::reexports::wayland_protocols::xdg::shell::client::xdg_wm_base::{self, XdgWmBase};
@@ -69,6 +73,7 @@ pub struct State {
 
     pub windows: Vec<Window>,
     pub layers: Vec<LayerSurface>,
+    pub popups: Vec<Popup>,
 }
 
 pub struct Window {
@@ -95,6 +100,22 @@ pub struct LayerSurface {
     pub viewport: WpViewport,
     pub configures_received: Vec<(u32, LayerConfigure)>,
     pub close_requested: bool,
+
+    pub configures_looked_at: usize,
+}
+
+pub struct Popup {
+    pub qh: QueueHandle<State>,
+    pub spbm: WpSinglePixelBufferManagerV1,
+    pub seat: WlSeat,
+
+    pub surface: WlSurface,
+    pub xdg_surface: XdgSurface,
+    pub xdg_popup: XdgPopup,
+    pub viewport: WpViewport,
+    pub pending_configure: PopupConfigure,
+    pub configures_received: Vec<(u32, PopupConfigure)>,
+    pub done: bool,
 
     pub configures_looked_at: usize,
 }
@@ -144,6 +165,11 @@ pub struct Configure {
 #[derive(Debug, Clone, Copy)]
 pub struct LayerConfigure {
     pub size: (u32, u32),
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PopupConfigure {
+    pub size: (i32, i32),
 }
 
 #[derive(Clone, Copy, Default)]
@@ -236,6 +262,13 @@ impl fmt::Display for LayerConfigure {
     }
 }
 
+impl fmt::Display for PopupConfigure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "size: {} × {}", self.size.0, self.size.1)?;
+        Ok(())
+    }
+}
+
 impl Client {
     pub fn new(stream: UnixStream) -> Self {
         let id = ClientId::next();
@@ -269,6 +302,7 @@ impl Client {
             ksim: None,
             windows: Vec::new(),
             layers: Vec::new(),
+            popups: Vec::new(),
         };
 
         Self {
@@ -317,6 +351,14 @@ impl Client {
 
     pub fn layer(&mut self, surface: &WlSurface) -> &mut LayerSurface {
         self.state.layer(surface)
+    }
+
+    pub fn create_popup(&mut self, parent_surface: &WlSurface) -> &mut Popup {
+        self.state.create_popup(parent_surface)
+    }
+
+    pub fn popup(&mut self, surface: &WlSurface) -> &mut Popup {
+        self.state.popup(surface)
     }
 
     pub fn output(&mut self, name: &str) -> WlOutput {
@@ -414,6 +456,75 @@ impl State {
 
     pub fn layer(&mut self, surface: &WlSurface) -> &mut LayerSurface {
         self.layers
+            .iter_mut()
+            .find(|w| w.surface == *surface)
+            .unwrap()
+    }
+
+    pub fn create_popup(&mut self, parent_surface: &WlSurface) -> &mut Popup {
+        let surface = self.create_surface();
+
+        let xdg_wm_base = self.xdg_wm_base.as_ref().unwrap();
+        let seat = self.seats.keys().next().unwrap().clone();
+
+        // All positioner requests must precede get_popup (the server snapshots the positioner
+        // there).
+        let positioner = xdg_wm_base.create_positioner(&self.qh, ());
+        positioner.set_size(100, 50);
+        positioner.set_anchor_rect(0, 0, 100, 50);
+        positioner.set_anchor(xdg_positioner::Anchor::Bottom);
+        positioner.set_gravity(xdg_positioner::Gravity::Top);
+
+        // The popup role is assigned on the POPUP's own xdg_surface (xdg_surface::get_popup
+        // creates the xdg_popup for that surface); `parent` is Option<&XdgSurface>.
+        let xdg_surface = xdg_wm_base.get_xdg_surface(&surface, &self.qh, ());
+        let viewport = self
+            .viewporter
+            .as_ref()
+            .unwrap()
+            .get_viewport(&surface, &self.qh, ());
+
+        // Resolve the parent by surface: windows first (toplevel popup), then layers.
+        let xdg_popup = if let Some(window) =
+            self.windows.iter().find(|w| w.surface == *parent_surface)
+        {
+            xdg_surface.get_popup(Some(&window.xdg_surface), &positioner, &self.qh, ())
+        } else {
+            // Layer popups: create with NULL parent first, then assign the layer parent; the
+            // layer-surface request takes ONLY the xdg_popup object and must run before the
+            // popup's initial commit.
+            let xdg_popup = xdg_surface.get_popup(None, &positioner, &self.qh, ());
+            let layer = self
+                .layers
+                .iter()
+                .find(|l| l.surface == *parent_surface)
+                .unwrap();
+            layer.layer_surface.get_popup(&xdg_popup);
+            xdg_popup
+        };
+
+        let popup = Popup {
+            qh: self.qh.clone(),
+            spbm: self.spbm.clone().unwrap(),
+            seat,
+
+            surface,
+            xdg_surface,
+            xdg_popup,
+            viewport,
+            pending_configure: PopupConfigure::default(),
+            configures_received: Vec::new(),
+            done: false,
+
+            configures_looked_at: 0,
+        };
+
+        self.popups.push(popup);
+        self.popups.last_mut().unwrap()
+    }
+
+    pub fn popup(&mut self, surface: &WlSurface) -> &mut Popup {
+        self.popups
             .iter_mut()
             .find(|w| w.surface == *surface)
             .unwrap()
@@ -584,6 +695,97 @@ impl LayerSurface {
     }
 
     pub fn recent_configures(&mut self) -> impl Iterator<Item = &LayerConfigure> {
+        let start = self.configures_looked_at;
+        self.configures_looked_at = self.configures_received.len();
+        self.configures_received[start..].iter().map(|(_, c)| c)
+    }
+
+    pub fn format_recent_configures(&mut self) -> String {
+        let mut buf = String::new();
+        for configure in self.recent_configures() {
+            if !buf.is_empty() {
+                buf.push('\n');
+            }
+            write!(buf, "{configure}").unwrap();
+        }
+        buf
+    }
+
+    /// Only safe when this surface never received `wl_keyboard.enter` — destroying a
+    /// keyboard-focused `wl_surface` can hit the delete_id-before-leave race (see
+    /// `Popup::destroy`).
+    pub fn destroy(&self) {
+        self.layer_surface.destroy();
+        self.surface.destroy();
+    }
+}
+
+impl Popup {
+    pub fn commit(&self) {
+        self.surface.commit();
+    }
+
+    pub fn ack_last(&self) {
+        let serial = self.configures_received.last().unwrap().0;
+        self.xdg_surface.ack_configure(serial);
+    }
+
+    pub fn ack_last_and_commit(&self) {
+        self.ack_last();
+        self.commit();
+    }
+
+    pub fn attach_new_buffer(&self) {
+        let buffer = self.spbm.create_u32_rgba_buffer(0, 0, 0, 0, &self.qh, ());
+        self.surface.attach(Some(&buffer), 0, 0);
+    }
+
+    pub fn attach_null(&self) {
+        self.surface.attach(None, 0, 0);
+    }
+
+    pub fn set_size(&self, w: u16, h: u16) {
+        self.viewport.set_destination(i32::from(w), i32::from(h));
+    }
+
+    pub fn grab(&self, serial: u32) {
+        self.xdg_popup.grab(&self.seat, serial);
+    }
+
+    pub fn is_done(&self) -> bool {
+        self.done
+    }
+
+    /// Destroys the popup. A grab ends on resource destruction, NOT on unmap
+    /// (`PopupSurface::alive()` is resource liveness; `has_ended()` requires the popup gone from
+    /// `active_grabs`), so tests must use this instead of a null-buffer commit to tear a popup
+    /// down.
+    ///
+    /// Takes `&self`: tests reach popups through `&mut` accessors, and wayland-client's
+    /// generated `destroy()` requests take `&self`. Keeping the entry in `state.popups` also
+    /// keeps the `state.surfaces` keyboard-event history usable after teardown.
+    ///
+    /// Deliberately does NOT destroy `self.surface`: destroying a `wl_surface` that holds
+    /// keyboard focus races the server-side focus-destroy hook (the server sends
+    /// `wl_display.delete_id` before the deferred `wl_keyboard.leave`, so the client can hit an
+    /// "Unknown object" protocol error and `Client::dispatch()` panics). Destroying the
+    /// `xdg_popup` alone already makes `PopupSurface::alive()` false, which ends the grab. (Full
+    /// `wl_surface` destruction is only safe when the popup never held keyboard focus — not
+    /// worth a second method.)
+    ///
+    /// ORDER IS LOAD-BEARING: `xdg_popup` MUST be destroyed before `xdg_surface`. Smithay's
+    /// `xdg_surface::Request::Destroy` handler posts `xdg_wm_base::Error::Role` ("xdg_surface was
+    /// destroyed before its role object") if `has_active_role` is still set; only the
+    /// `xdg_popup::Request::Destroy` handler clears that flag. Flipping the order panics
+    /// `Client::dispatch()`.
+    pub fn destroy(&self) {
+        // xdg_popup first: clears `has_active_role` so the xdg_surface destroy doesn't post
+        // xdg_wm_base::Error::Role (see comment above).
+        self.xdg_popup.destroy();
+        self.xdg_surface.destroy();
+    }
+
+    pub fn recent_configures(&mut self) -> impl Iterator<Item = &PopupConfigure> {
         let start = self.configures_looked_at;
         self.configures_looked_at = self.configures_received.len();
         self.configures_received[start..].iter().map(|(_, c)| c)
@@ -904,18 +1106,60 @@ impl Dispatch<XdgSurface, ()> for State {
     ) {
         match event {
             xdg_surface::Event::Configure { serial } => {
-                let window = state
+                if let Some(window) = state
                     .windows
                     .iter_mut()
                     .find(|w| w.xdg_surface == *xdg_surface)
-                    .unwrap();
-                let configure = window.pending_configure.clone();
-                window.configures_received.push((serial, configure));
+                {
+                    let configure = window.pending_configure.clone();
+                    window.configures_received.push((serial, configure));
+                } else {
+                    let popup = state
+                        .popups
+                        .iter_mut()
+                        .find(|p| p.xdg_surface == *xdg_surface)
+                        .unwrap();
+                    let configure = popup.pending_configure.clone();
+                    popup.configures_received.push((serial, configure));
+                }
             }
             _ => unreachable!(),
         }
     }
 }
+
+impl Dispatch<XdgPopup, ()> for State {
+    fn event(
+        state: &mut Self,
+        xdg_popup: &XdgPopup,
+        event: <XdgPopup as wayland_client::Proxy>::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qhandle: &QueueHandle<Self>,
+    ) {
+        let popup = state
+            .popups
+            .iter_mut()
+            .find(|p| p.xdg_popup == *xdg_popup)
+            .unwrap();
+
+        match event {
+            xdg_popup::Event::Configure {
+                x: _,
+                y: _,
+                width,
+                height,
+            } => {
+                popup.pending_configure.size = (width, height);
+            }
+            xdg_popup::Event::PopupDone => popup.done = true,
+            xdg_popup::Event::Repositioned { .. } => (),
+            _ => unreachable!(),
+        }
+    }
+}
+
+wayland_client::delegate_noop!(State: XdgPositioner);
 
 impl Dispatch<XdgToplevel, ()> for State {
     fn event(

@@ -178,7 +178,9 @@ impl State {
             // https://github.com/niri-wm/niri/issues/641
             let on_demand = layer.cached_state().keyboard_interactivity
                 == wlr_layer::KeyboardInteractivity::OnDemand;
-            if was_unmapped && on_demand {
+            // While the focus lock is engaged, on-demand layer surfaces can't take keyboard focus
+            // (same as focus_layer_surface_if_on_demand()).
+            if was_unmapped && on_demand && !self.niri.layout.is_focus_locked() {
                 // I guess it'd make sense to check that no higher-layer on-demand surface
                 // has focus, but Smithay's Layer doesn't implement Ord so this would be a
                 // little annoying.
